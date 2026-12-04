@@ -1250,9 +1250,13 @@ function los(a,b){const o=eye(a),t=new THREE.Vector3(b.pos.x,b.pos.y+hitbox(b).c
 function muzzle(a){if(a.isPlayer&&state==='play'){camera.updateMatrixWorld();const v=VP&&VP.flash?VP.flash.position.clone().add(vmPos):new THREE.Vector3(0.17,-0.12,-0.7);return camera.localToWorld(v);}
   const f=aimDir(a.yaw,a.pitch),hy=mtd(a)?2.2:1.0;return new THREE.Vector3(a.pos.x+Math.cos(a.yaw)*0.42+f.x*0.6,a.pos.y+hy+f.y*0.6,a.pos.z-Math.sin(a.yaw)*0.42+f.z*0.6);}
 function addPts(a,p){if(practice){a.pts+=p;return;}score[a.team]+=p;a.pts+=p;if(overtime&&endTeam===null&&score[a.team]>score[1-a.team])endTeam=a.team;if(score[a.team]>=WIN&&endTeam===null)endTeam=a.team;}
-const HIST=[];function recHist(){if(NET.role!=='host'||!NET.conns.size)return;HIST.push({t:now,p:agents.map(x=>[x.pos.x,x.pos.y,x.pos.z])});while(HIST.length&&now-HIST[0].t>0.6)HIST.shift();}
-function withRewind(a,fn){const lag=NET.role==='host'&&a.owner&&a.net?a.net.lag||0:0;if(lag<0.02||HIST.length<2)return fn();const tt=now-lag;let h=HIST[0];for(const q of HIST){if(q.t<=tt)h=q;else break;}
-  const sv=agents.map(x=>[x.pos.x,x.pos.y,x.pos.z]);agents.forEach((x,i)=>{if(x!==a&&x.alive&&h.p[i])x.pos.set(h.p[i][0],h.p[i][1],h.p[i][2]);});try{return fn();}finally{agents.forEach((x,i)=>x.pos.set(sv[i][0],sv[i][1],sv[i][2]));}}
+const HIST=[];function recHist(){if(NET.role!=='host'||!NET.conns.size)return;HIST.push({t:now,p:agents.map(x=>[x.pos.x,x.pos.y,x.pos.z,x.crouch?1:0])});while(HIST.length&&now-HIST[0].t>1.2)HIST.shift();}
+function withRewind(a,fn){if(NET.role!=='host'||!a.owner||!a.net||HIST.length<2)return fn();const N=a.net;
+  // exact: the host time the shooter was looking at (sent with its input), advanced by the time since that input arrived
+  let tt=N.vt!=null?N.vt+(now-N.vtAt):now-(N.lag||0);tt=clamp(tt,now-1.0,now);if(now-tt<0.015)return fn();
+  let i=HIST.length-1;while(i>0&&HIST[i].t>tt)i--;const h0=HIST[i],h1=HIST[Math.min(HIST.length-1,i+1)],u=h1===h0?0:clamp((tt-h0.t)/Math.max(1e-4,h1.t-h0.t),0,1);
+  const sv=agents.map(x=>[x.pos.x,x.pos.y,x.pos.z]);agents.forEach((x,j)=>{const p0=h0.p[j],p1=h1.p[j];if(x!==a&&x.alive&&p0&&p1&&Math.hypot(p1[0]-p0[0],p1[2]-p0[2])<4)x.pos.set(p0[0]+(p1[0]-p0[0])*u,p0[1]+(p1[1]-p0[1])*u,p0[2]+(p1[2]-p0[2])*u);});
+  try{return fn();}finally{agents.forEach((x,j)=>x.pos.set(sv[j][0],sv[j][1],sv[j][2]));}}
 function shoot(a,dmg,spread,pierce){
   const o=eye(a),d=aimDir(a.yaw,a.pitch);
   if(spread){d.x+=(Math.random()-0.5)*2*spread;d.y+=(Math.random()-0.5)*2*spread;d.z+=(Math.random()-0.5)*2*spread;d.normalize();}
@@ -1864,7 +1868,7 @@ function snapAgent(a){const r=a.roll;return {p:[r2(a.pos.x),r2(a.pos.y),r2(a.pos
   bd:r2(Math.max(0,a.bound)),rl:r?[r2(r.t),r2(r.dx),r2(r.dz),r.side]:0,fan:a.fan,mi:a.mining,mt:r2(a.mineT),am:a.ammo,rt:r2(Math.max(0,a.reloadT)),fc:r2(Math.max(0,a.fireCd)),cd:r2(Math.max(0,a.cdT)),
   bo:r2(Math.max(0,a.boostT)),wi:r2(Math.max(0,a.wineT)),me:r2(Math.max(0,a.medT)),bu:a.burst||0,z:a.zoom,th:r2(Math.max(0,a.throwT)),co:a.coins,bag:a.bag,k:a.k,d:a.d,pts:a.pts,so:a.sold,bi:a.binds,ea:a.earned,he:a.heals||0,as:a.as||0,sk:a.streak||0,
   mo:!!a.mounted,rd:r2(a.rideT||0),sp:a.spawnSeq||0,gp:stacks(a,'pick')>0,hu:a.hurtT>0,iv:r2(Math.max(0,a.inv)),cr:a.crouch,ls:r2(Math.min(99,now-a.lastShot)),rc:a.rec>0.5};}
-function snapshot(){return {t:'s',sc:score,mt:r2(matchT),ag:agents.map(snapAgent),lt:LOOT.map(l=>[l.id,r2(l.x),r2(l.z),l.n]),bn:BAND.map(b=>b.t>0?1:0),
+function snapshot(){return {t:'s',nw:Math.round(now*1000)/1000,sc:score,mt:r2(matchT),ag:agents.map(snapAgent),lt:LOOT.map(l=>[l.id,r2(l.x),r2(l.z),l.n]),bn:BAND.map(b=>b.t>0?1:0),
   rp:ROPES.map(r=>[r2(r.p.x),r2(r.p.y),r2(r.p.z),agents.indexOf(r.a)]),te:TETH.map(T=>[agents.indexOf(T.m),agents.indexOf(T.t),r2(T.time)]),ot:overtime,pr:PROJ.map(P=>[r2(P.p.x),r2(P.p.y),r2(P.p.z),r2(P.v.x),r2(P.v.y),r2(P.v.z)]),fz:r2(freezeT)};}
 function botsFor(t){const h=Math.min(3,NET.members.filter(m=>m.team===t).length),n=NET.botN[t];return clamp(n==null?3-h:n,0,3-h);}
 function buildRoster(){const R=[];
@@ -1896,7 +1900,7 @@ function hostRecv(c,m){
   else if(m.t==='unlock'){mem.locked=false;}
   else if(m.t==='lock'){if(CLS[m.cls]&&!mem.locked)mem.cls=m.cls;mem.locked=true;}
   else if(m.t==='pg'){netSend(c,{t:'po',c:m.c});return;}
-  else if(m.t==='in'&&ag){const N=ag.net||(ag.net={ev:{}});N.lag=clamp(+m.lg||0,0,0.35);N.pos=m.p;N.vel=m.v;N.og=m.og;N.yaw=m.yw;N.pitch=m.pt;N.it=m.it;N.ack=m.ack;for(const k in m.ev)if(m.ev[k])N.ev[k]=1;}
+  else if(m.t==='in'&&ag){const N=ag.net||(ag.net={ev:{}});N.lag=clamp(+m.lg||0,0,0.8);N.vt=typeof m.vt==='number'?m.vt:null;N.vtAt=now;N.pos=m.p;N.vel=m.v;N.og=m.og;N.yaw=m.yw;N.pitch=m.pt;N.it=m.it;N.ack=m.ack;for(const k in m.ev)if(m.ev[k])N.ev[k]=1;}
   else if(m.t==='buy'&&ag&&ITEMS[m.id])netSend(c,{t:'ev',k:'buyR',a:[m.id,buy(ag,m.id)]});
   else if(m.t==='use'&&ag)useItem(ag,m.slot|0);
   else if(m.t==='cls'&&ag&&CLS[m.cls]&&(!ag.alive||inBase(ag)))changeClass(ag,m.cls);}
@@ -1913,7 +1917,7 @@ function clientRecv(m){
   else if(m.t==='go-select'){toSelectMP();}
   else if(m.t==='sel'){selT=m.left;NET.selList=m.list;if(state==='select')renderRoster();}
   else if(m.t==='start'){$('select').classList.remove('on');showLoading('전장으로 이동 중…',2.2,()=>{hideLobby();matchFromRoster(m.roster);try{renderer.compile(scene,camera);}catch(e){}},enterPlayMP);}
-  else if(m.t==='s'){if((state==='play'||state==='loading')&&agents.length)applySnap(m);}
+  else if(m.t==='s'){if((state==='play'||state==='loading')&&agents.length){if(m.nw!==undefined){(NET.tb||(NET.tb=[])).push({t:performance.now()/1000,nw:m.nw});if(NET.tb.length>16)NET.tb.shift();}applySnap(m);}}
   else if(m.t==='ev'){clientEv(m.k,m.a);}
   else if(m.t==='po'){const r=performance.now()-m.c;NET.rtt=NET.rtt?NET.rtt*0.7+r*0.3:r;}
   else if(m.t==='end'){if(state==='play')endMatch(m.reason,m.w,agents[m.mvp]);}}
@@ -1947,6 +1951,8 @@ function clientRopes(rp,te){
 function predictShot(p,it,dt){p.pFire=(p.pFire||0)-dt;if(p.cls!=='revolver'&&p.cls!=='sheriff'&&p.cls!=='winchester')return;
   if(it.fire&&p.pFire<=0&&p.ammo>0&&p.reloadT<=0&&p.fan<=0&&!p.roll&&p.bound<=0){p.pFire=p.C.rate;p.lastShot=now;p.rec=1;const kp=p.cls==='winchester'?(p.zoom?0.018:0.03):0.02;p.pitch+=kp;p.pitchT+=kp;}}
 const INTERP=0.1;
+function viewHostTime(){const B=NET.tb;if(!B||!B.length)return null;const rt=performance.now()/1000-INTERP;let i=B.length-1;while(i>0&&B[i].t>rt)i--;const A0=B[i],A1=B[i+1];
+  if(A1&&rt>=A0.t)return A0.nw+(A1.nw-A0.nw)*clamp((rt-A0.t)/Math.max(1e-3,A1.t-A0.t),0,1);return A0.nw+Math.min(0.15,Math.max(0,rt-A0.t));}
 function interpAgent(a){const B=a.sb,rt=performance.now()/1000-INTERP;let i=B.length-1;while(i>0&&B[i].t>rt)i--;const A0=B[i],A1=B[i+1];
   if(A1&&rt>=A0.t){const jump=Math.hypot(A1.p[0]-A0.p[0],A1.p[2]-A0.p[2])>4;const u=jump?1:clamp((rt-A0.t)/Math.max(1e-3,A1.t-A0.t),0,1);
     a.pos.set(A0.p[0]+(A1.p[0]-A0.p[0])*u,A0.p[1]+(A1.p[1]-A0.p[1])*u,A0.p[2]+(A1.p[2]-A0.p[2])*u);a.yaw=A0.yw+wrapA(A1.yw-A0.yw)*u;a.vel.set(A1.v[0],A1.v[1],A1.v[2]);}
@@ -1963,7 +1969,7 @@ function clientUpdate(dt){now+=dt;const p=player;if(!p)return;
   else NET.lastIt={fx:0,fz:0};
   NET.sendT-=dt;if(NET.sendT<=0){NET.sendT=1/30;const it=NET.lastIt||{fx:0,fz:0};
     netSend(NET.host,{t:'in',p:[r2(p.pos.x),r2(p.pos.y),r2(p.pos.z)],v:[r2(p.vel.x),r2(p.vel.y),r2(p.vel.z)],og:p.onGround,yw:r2(p.yaw),pt:r2(p.pitch),ack:p.spawnSeq||0,
-      it:{fx:it.fx,fz:it.fz,fwd:!!it.fwd,sprint:!!it.sprint,jump:!!it.jump,crouch:!!it.crouch,fire:!!it.fire,alt:!!it.alt,interact:!!it.interact},ev:NET.ev,lg:r2((NET.rtt||80)/2000+INTERP)});NET.ev={};}
+      it:{fx:it.fx,fz:it.fz,fwd:!!it.fwd,sprint:!!it.sprint,jump:!!it.jump,crouch:!!it.crouch,fire:!!it.fire,alt:!!it.alt,interact:!!it.interact},ev:NET.ev,lg:r2((NET.rtt||80)/1000+INTERP+0.03),vt:viewHostTime()});NET.ev={};}
   NET.pingT=(NET.pingT||0)-dt;if(NET.pingT<=0){NET.pingT=2;netSend(NET.host,{t:'pg',c:performance.now()});}
   for(const a of agents){if(a.isPlayer)continue;a.hurtT-=dt;
     if(a.sb&&a.sb.length){interpAgent(a);}
@@ -2035,7 +2041,7 @@ function update(dt){
   for(const a of agents){
     a.hurtT-=dt;
     if(!a.alive){a.respawnT-=dt;a.deadT+=dt;if(a.respawnT>0){if(!a.isPlayer)animChar(a,dt);continue;}spawn(a);if(a.isPlayer)camera.fov=75;}
-    const it=a.isPlayer?playerIntent(a):a.owner?netIntent(a):botIntent(a,dt);a.crouch=!!it.crouch&&!a.roll;
+    const it=a.isPlayer?playerIntent(a):a.owner?netIntent(a):botIntent(a,dt);if(a.owner)a.eyeH=a.roll?0.7:a.crouch?1.08:a.eyeBase;a.crouch=!!it.crouch&&!a.roll;
     weapons(a,it,dt);if(a.owner)applyNetPos(a,dt);else physics(a,it,dt);if(a.alive)interactions(a,dt);if(!a.isPlayer)animChar(a,dt);
   }
   stepRopes(dt);stepProj(dt);recHist();
